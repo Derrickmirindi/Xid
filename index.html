@@ -407,7 +407,7 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
                 <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com" aria-describedby="relayEmailHint">
                 <p id="relayEmailHint" class="hint">Alert emails are sent free through Web3Forms to the inbox registered for this app.</p></div>
               <div class="field"><label for="relayMailWhen">Send email</label>
-                <select id="relayMailWhen"><option value="esc2">If an alert is not acknowledged in 2 min</option><option value="esc5" selected>If an alert is not acknowledged in 5 min</option><option value="esc15">If an alert is not acknowledged in 15 min</option><option value="all">For every alert, all-clear and summary</option><option value="summary">Summaries only</option><option value="off">Never</option></select></div>
+                <select id="relayMailWhen"><option value="esc2">If an alert is not acknowledged in 2 min</option><option value="esc5">If an alert is not acknowledged in 5 min</option><option value="esc15">If an alert is not acknowledged in 15 min</option><option value="all" selected>Every detection, automatically</option><option value="summary">Summaries only</option><option value="off">Never</option></select></div>
               <div id="pvMail" class="ch-preview" aria-label="Preview of the email"></div>
             </section>
           </div>
@@ -1206,19 +1206,19 @@ function relayCfg() {
     summary:+$("relaySummary").value*60, on:$("relayOn").checked};
 }
 function relaySave() {
-  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60}));
+  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60,on:c.on,v2:1}));
   $("relaySubscribe").href=`${RELAY_SERVER}/${encodeURIComponent(c.topic)}`;
   $("relayHoldValue").textContent=`${c.hold} s`; $("relayCooldownValue").textContent=`${c.cooldown/60} min`;
   const st=$("relayState"); st.dataset.on=String(c.on&&!!c.topic);
   st.textContent=c.on?(c.topic?`Alerts on: ${c.zone} → phone (ntfy ${c.topic})${c.email&&c.mailWhen!=="off"?" and email":""}.`:"Add a topic to send alerts."):"Alerts off. Events are still logged on this device.";
   $("chPhoneState").textContent=c.on&&c.topic?(c.gateway&&c.phone?"push + SMS":"push"):"off"; $("chPhoneState").dataset.on=String(c.on&&!!c.topic);
-  $("chMailState").textContent=c.on&&c.email&&c.mailWhen!=="off"?(c.mailWhen.startsWith("esc")?"escalation":c.mailWhen==="all"?"every alert":"summaries"):"off";
+  $("chMailState").textContent=c.on&&c.email&&c.mailWhen!=="off"?(c.mailWhen.startsWith("esc")?"escalation":c.mailWhen==="all"?"every detection":"summaries"):"off";
   $("chMailState").dataset.on=String(c.on&&!!c.email&&c.mailWhen!=="off");
   relayListen(c.topic); relayPreview();
 }
 function relayLoad() {
   let v={}; try { v=JSON.parse(localStorage.getItem("xidRelay")||"{}"); } catch {}
-  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen) $("relayMailWhen").value=v.mailWhen;
+  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen&&!(v.mailWhen==="esc5"&&!v.v2)) $("relayMailWhen").value=v.mailWhen; $("relayOn").checked=!!v.on;
   if(v.hold) $("relayHold").value=v.hold; if(v.cooldown) $("relayCooldown").value=v.cooldown; if(v.summary!=null) $("relaySummary").value=String(v.summary);
   try { relay.ledger=JSON.parse(localStorage.getItem("xidLedger")||"[]"); } catch { relay.ledger=[]; }
   relay.ledger.slice(-6).forEach(relayShow);
@@ -1255,10 +1255,17 @@ function relayHeadline(e) {
   if(e.type==="summary") return `Summary ${e.share==null?"–":Math.round(e.share*100)+"%"} with ID`;
   return "Test";
 }
+function relayCount(e,when) {
+  const all=Array.from({length:e.people},(_,i)=>i+1), ok=all.filter(n=>!e.workers.includes(n)), emp=n=>`${n} employee${n===1?"":"s"}`;
+  const list=a=>a.length?` (number${a.length===1?"":"s"} ${a.join(", ")})`:"";
+  return `We detected ${emp(e.people)} at ${e.zone} (${when}):\n- ${e.noId} with no ID card${list(e.workers)}\n- ${e.withId} with an ID card${list(ok)}`;
+}
 function relayMessage(e) {
   const when=new Date(e.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
-  if(e.type==="alert") return {title:`Xid ${e.zone}: no ID card`, priority:e.noId>1?5:4, tags:"rotating_light",
-    text:`${workerList(e.workers)} of ${e.people} in view ${e.noId===1?"has":"have"} no visible ID card (${when}). ${e.withId} of ${e.people} carry one. Held in ${Math.round(e.share*100)}% of frames.\nAnonymous: no names or images are sent. Ledger #${e.seq} ${e.hash.slice(0,8)}`};
+  const tail=`\nAnonymous: numbered left to right, no names or images are sent. Ledger #${e.seq} ${e.hash.slice(0,8)}`;
+  if(e.type==="alert") return {title:`Xid ${e.zone}: ${e.noId} of ${e.people} without ID card`, priority:e.noId>1?5:4, tags:"rotating_light",
+    text:relayCount(e,when)+(e.share<1?`\nSeen in ${Math.round(e.share*100)}% of frames.`:"")+tail};
+  if(e.type==="report") return {title:`Xid ${e.zone}: ${e.withId} of ${e.people} with ID card`, priority:3, tags:"white_check_mark", text:relayCount(e,when)+tail};
   if(e.type==="clear") return {title:`Xid ${e.zone}: all clear`, priority:2, tags:"white_check_mark",
     text:`Everyone in view has a visible ID card again, or the area is empty (${when}). Ledger #${e.seq} ${e.hash.slice(0,8)}`};
   if(e.type==="summary") return {title:`Xid ${e.zone}: summary`, priority:2, tags:"bar_chart",
@@ -1366,9 +1373,9 @@ async function relayObserve(r,kind) {
   const workers=r.items.map((it,i)=>it.hasId?0:i+1).filter(Boolean);
   st.frames++; st.seen+=r.items.length; st.withId+=r.withId; st.peak=Math.max(st.peak,r.items.length);
   if(kind==="image") {  // A photo is one observation: alert at most once per photo.
-    if(workers.length&&relay.imageSent!==sourceEpoch) {
-      relay.imageSent=sourceEpoch; st.alerts++;
-      relaySend(await relayRecord({zone:c.zone,type:"alert",people:r.items.length,withId:r.withId,noId:workers.length,workers,share:1}));
+    if(r.items.length&&relay.imageSent!==sourceEpoch) {
+      relay.imageSent=sourceEpoch; if(workers.length) st.alerts++;
+      relaySend(await relayRecord({zone:c.zone,type:workers.length?"alert":"report",people:r.items.length,withId:r.withId,noId:workers.length,workers,share:1}));
     }
   } else {
     relay.win.push({t:now,n:r.items.length,withId:r.withId,workers});
