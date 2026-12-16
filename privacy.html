@@ -19,9 +19,9 @@
 <body>
 <main>
   <h1>Xid privacy policy</h1>
-  <p class="meta">Applies to the Xid Android app (com.derrickmirindi.xid) and the Xid website · Last updated 26 October 2026</p>
+  <p class="meta">Applies to the Xid Android app (com.derrickmirindi.xid) and the Xid website · Last updated 15 December 2026</p>
 
-  <p class="note">Short version: Xid analyses photos and camera frames entirely on your device. It has no internet permission, collects no personal data, and sends nothing to us or anyone else.</p>
+  <p class="note">Short version: Xid analyses photos and camera frames entirely on your device. It has no internet permission, collects no personal data, and sends nothing to us or anyone else. On the website, optional phone alerts send anonymous counts only when you turn them on (see below).</p>
 
   <h2>What Xid does</h2>
   <p>Xid is an educational app that boxes the people in a photo or camera frame and tags whether each one carries a visible ID card. It uses two machine-learning models that are packaged inside the app and run on your phone's processor.</p>
@@ -44,6 +44,9 @@
 
   <h2>Sharing</h2>
   <p>Xid only shares a result when you tap "Share" and choose an app. What happens next is governed by that app's privacy policy.</p>
+
+  <h2>Optional phone alerts (website only)</h2>
+  <p>The Xid website has an optional, off-by-default feature, “Alerts to a phone”. When the person running the site turns it on, the site sends short text alerts to the ntfy push service (ntfy.sh) on a topic they choose, and optionally by email through ntfy. An alert contains only the camera or zone name they typed, the time, counts of people with and without a visible ID card, anonymous left-to-right numbers such as “Worker 2”, and a short ledger code. It never contains an image, a face, a name, or any other identifier. Anyone who knows the topic name can read its alerts. A log of alert events is kept in the browser's local storage on that device. The Android app does not include this feature.</p>
 
   <h2>Children</h2>
   <p>Xid is not directed at children under 13 and does not knowingly collect any information from anyone.</p>

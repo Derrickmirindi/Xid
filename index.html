@@ -247,6 +247,20 @@ button:active:not(:disabled) { transform:none; box-shadow:none; }
   .verdict-title { font-size:24px; line-height:32px; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
+
+/* Xid Relay */
+.relay-log { list-style:none; margin:var(--s1) 0 0; padding:0; font:var(--small)/var(--lh) var(--mono); }
+.relay-log li { display:grid; grid-template-columns:auto 1fr; gap:var(--s1); padding:4px 0; box-shadow:inset 0 -1px var(--line); min-width:0; }
+.relay-log li span:last-child { overflow-wrap:anywhere; }
+.relay-log li[data-kind=alert] span:first-child { color:var(--accent); }
+.relay-log li[data-kind=clear] span:first-child { color:var(--ok); }
+.relay-row { display:flex; gap:var(--s1); flex-wrap:wrap; margin-top:var(--s2); }
+.relay-row button { flex:1 1 140px; }
+.check { display:flex; gap:var(--s1); align-items:flex-start; margin-top:var(--s2); }
+.check input { width:20px; height:20px; margin-top:2px; accent-color:var(--accent); flex:none; }
+.relay-state { font:var(--small)/var(--lh) var(--mono); margin-top:var(--s1); }
+.relay-state[data-on=true] { color:var(--ok); }
+input[type=text],input[type=email],input[type=number] { width:100%; min-height:48px; padding:0 var(--s1); border:1px solid var(--line); background:var(--paper); color:var(--ink); font:inherit; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -293,7 +307,7 @@ button:active:not(:disabled) { transform:none; box-shadow:none; }
     </div>
     <div class="band education">
       <span class="label kicker">Educational use only</span>
-      <p class="hint">Not for access control, identity verification, security screening, or any decision about a real person.</p>
+      <p class="hint">Not for access control, identity verification, or any decision about a real person. Optional phone alerts (04) send anonymous counts only.</p>
     </div>
   </header>
 
@@ -345,6 +359,45 @@ button:active:not(:disabled) { transform:none; box-shadow:none; }
             <label for="maxFps">Video processing limit</label>
             <select id="maxFps"><option value="5">Up to 5 analyzed frames/s</option><option value="10" selected>Up to 10 analyzed frames/s</option><option value="15">Up to 15 analyzed frames/s</option><option value="30">Up to 30 analyzed frames/s</option></select>
           </div>
+        </details>
+
+        <details id="relaySettings" class="control-group settings">
+          <summary>04 / Alerts to a phone</summary>
+          <p class="hint">Xid Relay sends an alert to the manager's phone when a person without a visible ID card stays in view. Free, through the ntfy app; no server, no account. Only counts and anonymous numbers leave this device: never an image, a face, or a name.</p>
+          <div class="field">
+            <label for="relayZone">Camera or zone name</label>
+            <input id="relayZone" type="text" maxlength="40" value="Gate A" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="relayTopic">Alert channel (ntfy topic)</label>
+            <input id="relayTopic" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="relayTopicHint">
+            <p id="relayTopicHint" class="hint">Install the free ntfy app on the receiving phone and subscribe to this topic, or open <a id="relaySubscribe" href="#" target="_blank" rel="noopener">its web page</a>. Anyone who knows the topic can read it, so keep the random name.</p>
+          </div>
+          <div class="field">
+            <label for="relayEmail">Copy by email (optional)</label>
+            <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com">
+          </div>
+          <div class="field">
+            <label for="relayHold">Alert after a person without ID stays <output id="relayHoldValue" for="relayHold">3 s</output></label>
+            <input id="relayHold" type="range" min="1" max="15" step="1" value="3" aria-describedby="relayHoldHint">
+            <p id="relayHoldHint" class="hint">A single missed frame never alerts: the person must lack an ID in most analyzed frames over this time.</p>
+          </div>
+          <div class="field">
+            <label for="relayCooldown">Repeat a standing alert every <output id="relayCooldownValue" for="relayCooldown">2 min</output></label>
+            <input id="relayCooldown" type="range" min="1" max="30" step="1" value="2">
+          </div>
+          <div class="field">
+            <label for="relaySummary">Summary report</label>
+            <select id="relaySummary"><option value="0">Off</option><option value="15">Every 15 min</option><option value="60" selected>Every hour</option><option value="480">Every 8 h (one shift)</option></select>
+          </div>
+          <label class="check"><input id="relayOn" type="checkbox"><span>Send alerts. I confirm the people in view have been told that this camera checks for ID cards.</span></label>
+          <p id="relayState" class="relay-state" data-on="false">Alerts off. Events are still logged on this device.</p>
+          <div class="relay-row">
+            <button id="relayTest" type="button">Send a test alert</button>
+            <button id="relayExport" type="button">Export ledger</button>
+            <button id="relayVerify" type="button">Verify ledger</button>
+          </div>
+          <ol id="relayLog" class="relay-log" aria-label="Recent alert events" aria-live="polite"></ol>
         </details>
         <div id="statusBox" class="status-box" data-state="loading">
           <div class="status-heading"><span class="dot" aria-hidden="true"></span><span id="statusTitle" class="kicker">Initializing models</span></div>
@@ -811,6 +864,7 @@ async function tick(now) {
     r.srcW=captured.width; r.srcH=captured.height;
     paintResult(r);
     updateInventory(r,performance.now()-t0,captured,mediaTime,settings);
+    relayObserve(r,captured.kind).catch(e=>console.warn("Xid Relay",e));
     const paused=captured.kind!=="image"&&video.paused;
     status(paused?"Analysis paused":"Analysis active",paused
       ? (captured.kind==="camera"?"Preview paused; the camera is still active. Use Stop live camera to release it.":"Video paused. Resume or seek to inspect another frame.")
@@ -832,6 +886,7 @@ async function tick(now) {
 }
 
 function stopSource(clear=true) {
+  relayReset();
   sourceEpoch++;sourceAbort?.abort();sourceAbort=null;dirty=false;
   cancelAnimationFrame(raf);raf=0;video.pause();video.removeAttribute("src");video.srcObject=null;video.load();
   if(stream) { stream.getTracks().forEach(t=>t.stop());stream=null; }
@@ -1012,6 +1067,143 @@ document.addEventListener("visibilitychange",()=>{
   else {lastCompletion=0;if(source)requestInference();}
 });
 window.addEventListener("pagehide",()=>{stopSource();});
+
+/* ---------- Xid Relay ----------
+   Turns frame-by-frame verdicts into a few trustworthy alerts:
+   1. Debounce: an incident needs a person without ID in most analyzed frames over a hold time, so a single missed frame never alerts.
+   2. Anonymity: workers are numbered left to right per frame (W1, W2, ...); no image, face, name or track ID leaves the device.
+   3. Tamper evidence: every event is appended to a SHA-256 hash chain kept on this device; each phone alert carries the event's
+      short hash, so the receiver's notification history and the device ledger can be checked against each other.
+   Delivery uses ntfy (https://ntfy.sh): a free, open-source push service reachable straight from the browser. */
+const RELAY_SERVER="https://ntfy.sh";
+const relay={win:[],incident:null,lastSent:0,lastCount:0,ledger:[],stats:null,epoch:-1,imageSent:-1};
+function relayTopicDefault() {
+  const a="abcdefghijkmnpqrstuvwxyz23456789", b=crypto.getRandomValues(new Uint8Array(12));
+  return "xid-"+Array.from(b,x=>a[x%a.length]).join("");
+}
+function relayCfg() {
+  return {zone:($("relayZone").value.trim()||"Camera 1").slice(0,40), topic:$("relayTopic").value.trim().replace(/[^A-Za-z0-9_-]/g,""),
+    email:$("relayEmail").value.trim(), hold:+$("relayHold").value, cooldown:+$("relayCooldown").value*60,
+    summary:+$("relaySummary").value*60, on:$("relayOn").checked};
+}
+function relaySave() {
+  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60}));
+  $("relaySubscribe").href=`${RELAY_SERVER}/${encodeURIComponent(c.topic)}`;
+  $("relayHoldValue").textContent=`${c.hold} s`; $("relayCooldownValue").textContent=`${c.cooldown/60} min`;
+  const st=$("relayState"); st.dataset.on=String(c.on&&!!c.topic);
+  st.textContent=c.on?(c.topic?`Alerts on: ${c.zone} → ntfy topic ${c.topic}${c.email?" and email":""}.`:"Add a topic to send alerts."):"Alerts off. Events are still logged on this device.";
+}
+function relayLoad() {
+  let v={}; try { v=JSON.parse(localStorage.getItem("xidRelay")||"{}"); } catch {}
+  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||"";
+  if(v.hold) $("relayHold").value=v.hold; if(v.cooldown) $("relayCooldown").value=v.cooldown; if(v.summary!=null) $("relaySummary").value=String(v.summary);
+  try { relay.ledger=JSON.parse(localStorage.getItem("xidLedger")||"[]"); } catch { relay.ledger=[]; }
+  relay.ledger.slice(-6).forEach(relayShow);
+  relaySave();
+}
+async function sha256(text) {
+  const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,"0")).join("");
+}
+const relayBody=e=>JSON.stringify({seq:e.seq,time:e.time,zone:e.zone,type:e.type,people:e.people,withId:e.withId,noId:e.noId,workers:e.workers,share:e.share,frames:e.frames,alerts:e.alerts,prev:e.prev});
+async function relayRecord(ev) {
+  const prev=relay.ledger.length?relay.ledger[relay.ledger.length-1].hash:"0".repeat(64);
+  const e={seq:relay.ledger.length+1,time:new Date().toISOString(),...ev,prev};
+  e.hash=await sha256(relayBody(e));
+  relay.ledger.push(e); if(relay.ledger.length>2000) relay.ledger.splice(0,relay.ledger.length-2000);
+  try { localStorage.setItem("xidLedger",JSON.stringify(relay.ledger)); } catch {}
+  return e;
+}
+function relayShow(e,delivery) {
+  const li=document.createElement("li"); li.dataset.kind=e.type;
+  const t=new Date(e.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  li.innerHTML=`<span></span><span></span>`;
+  li.firstChild.textContent=`${t} #${e.seq}`;
+  li.lastChild.textContent=`${relayHeadline(e)} · ${e.hash.slice(0,8)}${delivery?` · ${delivery}`:""}`;
+  const log=$("relayLog"); log.prepend(li); while(log.children.length>8) log.lastChild.remove();
+  return li;
+}
+const workerList=ws=>ws.length===1?`Worker ${ws[0]}`:`Workers ${ws.slice(0,-1).join(", ")} and ${ws[ws.length-1]}`;
+function relayHeadline(e) {
+  if(e.type==="alert") return `${e.noId} without ID`;
+  if(e.type==="clear") return "Cleared";
+  if(e.type==="summary") return `Summary ${e.share==null?"–":Math.round(e.share*100)+"%"} with ID`;
+  return "Test";
+}
+function relayMessage(e) {
+  const when=new Date(e.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+  if(e.type==="alert") return {title:`Xid ${e.zone}: no ID card`, priority:e.noId>1?5:4, tags:"rotating_light",
+    text:`${workerList(e.workers)} of ${e.people} in view ${e.noId===1?"has":"have"} no visible ID card (${when}). ${e.withId} of ${e.people} carry one. Held in ${Math.round(e.share*100)}% of frames.\nAnonymous: no names or images are sent. Ledger #${e.seq} ${e.hash.slice(0,8)}`};
+  if(e.type==="clear") return {title:`Xid ${e.zone}: all clear`, priority:2, tags:"white_check_mark",
+    text:`Everyone in view has a visible ID card again, or the area is empty (${when}). Ledger #${e.seq} ${e.hash.slice(0,8)}`};
+  if(e.type==="summary") return {title:`Xid ${e.zone}: summary`, priority:2, tags:"bar_chart",
+    text:`${e.frames} frames analyzed since the last report. People with a visible ID card: ${e.share==null?"none seen":Math.round(e.share*100)+"%"}. Most people at once: ${e.people}. Alerts: ${e.alerts}. Ledger #${e.seq} ${e.hash.slice(0,8)}`};
+  return {title:`Xid ${e.zone}: test`, priority:3, tags:"bell", text:`Test alert from Xid. If you can read this, alerts work. Ledger #${e.seq} ${e.hash.slice(0,8)}`};
+}
+async function relaySend(e,force=false) {
+  const c=relayCfg(), li=relayShow(e);
+  if(!(c.on||force)||!c.topic) { li.lastChild.textContent+=" · logged only"; return; }
+  const m=relayMessage(e), q=new URLSearchParams({title:m.title,priority:String(m.priority),tags:m.tags});
+  if(c.email) q.set("email",c.email);
+  if(location.protocol==="https:") q.set("click",location.href.split("#")[0]);
+  try {
+    const r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text});
+    li.lastChild.textContent+=r.ok?" · sent":` · failed (${r.status}${r.status===429?", rate limit":""})`;
+  } catch { li.lastChild.textContent+=" · failed (offline)"; }
+}
+function relayReset() { relay.win=[]; relay.incident=null; relay.lastCount=0; }
+function relayStats() { return relay.stats||(relay.stats={since:Date.now(),frames:0,seen:0,withId:0,peak:0,alerts:0}); }
+async function relayObserve(r,kind) {
+  const now=Date.now()/1000, c=relayCfg(), st=relayStats();
+  const workers=r.items.map((it,i)=>it.hasId?0:i+1).filter(Boolean);
+  st.frames++; st.seen+=r.items.length; st.withId+=r.withId; st.peak=Math.max(st.peak,r.items.length);
+  if(kind==="image") {  // A photo is one observation: alert at most once per photo.
+    if(workers.length&&relay.imageSent!==sourceEpoch) {
+      relay.imageSent=sourceEpoch; st.alerts++;
+      relaySend(await relayRecord({zone:c.zone,type:"alert",people:r.items.length,withId:r.withId,noId:workers.length,workers,share:1}));
+    }
+  } else {
+    relay.win.push({t:now,n:r.items.length,withId:r.withId,workers});
+    while(relay.win.length&&now-relay.win[0].t>c.hold) relay.win.shift();
+    const span=relay.win.length>1?now-relay.win[0].t:0, bad=relay.win.filter(f=>f.workers.length);
+    const share=relay.win.length?bad.length/relay.win.length:0;
+    const badSpan=bad.length?bad[bad.length-1].t-bad[0].t:0;  // From the first to the latest frame showing a person without ID.
+    if(badSpan>=0.8*c.hold&&relay.win.length>=3&&share>=0.6) {
+      // The typical frame of the incident, not the worst one: one noisy frame must not inflate the count.
+      const counts=bad.map(f=>f.workers.length).sort((a,b)=>a-b), noId=counts[Math.floor((counts.length-1)/2)];
+      const rep=bad.filter(f=>f.workers.length===noId).pop();
+      const due=!relay.incident||noId>relay.lastCount||now-relay.lastSent>=c.cooldown;
+      if(due) {
+        relay.incident=relay.incident||{start:now}; relay.lastSent=now; relay.lastCount=noId; st.alerts++;
+        relaySend(await relayRecord({zone:c.zone,type:"alert",people:rep.n,withId:rep.withId,noId,workers:rep.workers,share:+share.toFixed(2)}));
+      }
+    } else if(relay.incident&&span>=0.8*c.hold&&relay.win.length>=3&&share<=0.1) {
+      { // Clear once the hold window is (almost) free of people without ID.
+        relay.incident=null; relay.lastCount=0;
+        relaySend(await relayRecord({zone:c.zone,type:"clear",people:r.items.length,withId:r.withId,noId:0,workers:[],share:0}));
+      }
+    }
+  }
+  if(c.summary&&Date.now()-st.since>=c.summary*1000) {
+    relay.stats=null;
+    relaySend(await relayRecord({zone:c.zone,type:"summary",people:st.peak,withId:st.withId,noId:st.seen-st.withId,workers:[],
+      share:st.seen?+(st.withId/st.seen).toFixed(3):null,frames:st.frames,alerts:st.alerts}));
+  }
+}
+async function relayVerify() {
+  let prev="0".repeat(64), first=relay.ledger[0];
+  if(first&&first.seq!==1) prev=first.prev;  // The oldest entries were trimmed; verify from the first one kept.
+  for(const e of relay.ledger) {
+    if(e.prev!==prev||await sha256(relayBody(e))!==e.hash) return `Ledger broken at #${e.seq}: an entry was changed or removed.`;
+    prev=e.hash;
+  }
+  return relay.ledger.length?`Ledger intact: ${relay.ledger.length} events, last hash ${prev.slice(0,8)}.`:"Ledger empty.";
+}
+["relayZone","relayTopic","relayEmail","relayHold","relayCooldown","relaySummary","relayOn"].forEach(id=>$(id).addEventListener(id==="relaySummary"||id==="relayOn"?"change":"input",relaySave));
+$("relayTest").addEventListener("click",async()=>{ const c=relayCfg(); relaySend(await relayRecord({zone:c.zone,type:"test",people:0,withId:0,noId:0,workers:[],share:null}),true); });
+$("relayExport").addEventListener("click",()=>download(new Blob([JSON.stringify({about:"Xid Relay ledger: each hash = SHA-256 of the entry fields (seq,time,zone,type,people,withId,noId,workers,share,frames,alerts,prev) serialized as JSON in that order.",events:relay.ledger},null,2)],{type:"application/json"}),"Xid-alert-ledger.json"));
+$("relayVerify").addEventListener("click",async()=>{ $("relayState").textContent=await relayVerify(); });
+relayLoad();
 
 /* One modular grid drives both the content and the optional guides. */
 function rebuildGuides() {
