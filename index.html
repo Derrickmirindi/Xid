@@ -404,7 +404,10 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
               <div class="ch-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 7 8.5-7"/></svg><h3 id="chMailTitle">Mail</h3><span id="chMailState" class="ch-dot">off</span></div>
               <div class="field"><label for="relayEmail">Email address</label>
                 <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com" aria-describedby="relayEmailHint">
-                <p id="relayEmailHint" class="hint">Sent free through FormSubmit. The first email asks the address owner to confirm once; alerts arrive after that.</p></div>
+                <p id="relayEmailHint" class="hint">Sent free through Web3Forms (250 emails a month).</p></div>
+              <div class="field"><label for="relayMailKey">Web3Forms access key</label>
+                <input id="relayMailKey" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" aria-describedby="relayMailKeyHint">
+                <p id="relayMailKeyHint" class="hint">Get it free at web3forms.com by entering the email address above; the key only sends to that address. Without a key, Xid tries FormSubmit instead.</p></div>
               <div class="field"><label for="relayMailWhen">Send email</label>
                 <select id="relayMailWhen"><option value="esc2">If an alert is not acknowledged in 2 min</option><option value="esc5" selected>If an alert is not acknowledged in 5 min</option><option value="esc15">If an alert is not acknowledged in 15 min</option><option value="all">For every alert, all-clear and summary</option><option value="summary">Summaries only</option><option value="off">Never</option></select></div>
               <div id="pvMail" class="ch-preview" aria-label="Preview of the email"></div>
@@ -1143,12 +1146,12 @@ function relayTopicDefault() {
 }
 function relayCfg() {
   return {zone:($("relayZone").value.trim()||"Camera 1").slice(0,40), topic:$("relayTopic").value.trim().replace(/[^A-Za-z0-9_-]/g,""),
-    email:$("relayEmail").value.trim(), mailWhen:$("relayMailWhen").value, phone:$("relayPhone").value.replace(/[^0-9+]/g,""),
+    email:$("relayEmail").value.trim(), mailKey:$("relayMailKey").value.trim(), mailWhen:$("relayMailWhen").value, phone:$("relayPhone").value.replace(/[^0-9+]/g,""),
     gateway:$("relayGateway").value.trim(), hold:+$("relayHold").value, cooldown:+$("relayCooldown").value*60,
     summary:+$("relaySummary").value*60, on:$("relayOn").checked};
 }
 function relaySave() {
-  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60}));
+  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailKey:c.mailKey,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60}));
   $("relaySubscribe").href=`${RELAY_SERVER}/${encodeURIComponent(c.topic)}`;
   $("relayHoldValue").textContent=`${c.hold} s`; $("relayCooldownValue").textContent=`${c.cooldown/60} min`;
   const st=$("relayState"); st.dataset.on=String(c.on&&!!c.topic);
@@ -1160,7 +1163,7 @@ function relaySave() {
 }
 function relayLoad() {
   let v={}; try { v=JSON.parse(localStorage.getItem("xidRelay")||"{}"); } catch {}
-  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen) $("relayMailWhen").value=v.mailWhen;
+  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayMailKey").value=v.mailKey||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen) $("relayMailWhen").value=v.mailWhen;
   if(v.hold) $("relayHold").value=v.hold; if(v.cooldown) $("relayCooldown").value=v.cooldown; if(v.summary!=null) $("relaySummary").value=String(v.summary);
   try { relay.ledger=JSON.parse(localStorage.getItem("xidLedger")||"[]"); } catch { relay.ledger=[]; }
   relay.ledger.slice(-6).forEach(relayShow);
@@ -1220,6 +1223,14 @@ async function relayPush(c,e,m) {
   return `push failed (${r.status}${why?": "+why:""})`;
 }
 async function relayMail(c,e,m) {
+  if(c.mailKey) {
+    // Web3Forms: the access key is tied to the recipient's address, so the email can only go to that inbox.
+    const ack=e.type==="alert"||e.type==="escalate"?`\n\nAcknowledge: ${relayAckLink(c,e.type==="escalate"?e.ref:e.seq)}`:"";
+    const r=await fetch("https://api.web3forms.com/submit",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},
+      body:JSON.stringify({access_key:c.mailKey,subject:m.title,from_name:"Xid Relay",message:`${m.text}\n\nZone: ${c.zone}\nLedger entry: #${e.seq} ${e.hash.slice(0,16)}${ack}`}),signal:AbortSignal.timeout(30000)});
+    let j={}; try { j=await r.json(); } catch {}
+    return r.ok&&j.success?"mail sent":`mail failed (${r.status}${j.message?": "+j.message:""})`;
+  }
   // The address goes in the request path to FormSubmit over HTTPS, never into a page URL or a query string.
   const body={_subject:m.title,_template:"box",_captcha:"false",Alert:m.text,Zone:c.zone,"Ledger entry":`#${e.seq} ${e.hash.slice(0,16)}`};
   if(e.type==="alert"||e.type==="escalate") body.Acknowledge=relayAckLink(c,e.type==="escalate"?e.ref:e.seq);
@@ -1341,7 +1352,7 @@ async function relayVerify() {
   }
   return relay.ledger.length?`Ledger intact: ${relay.ledger.length} events, last hash ${prev.slice(0,8)}.`:"Ledger empty.";
 }
-["relayZone","relayTopic","relayEmail","relayPhone","relayGateway","relayHold","relayCooldown","relaySummary","relayMailWhen","relayOn"].forEach(id=>$(id).addEventListener(/Summary|MailWhen|On$/.test(id)?"change":"input",relaySave));
+["relayZone","relayTopic","relayEmail","relayMailKey","relayPhone","relayGateway","relayHold","relayCooldown","relaySummary","relayMailWhen","relayOn"].forEach(id=>$(id).addEventListener(/Summary|MailWhen|On$/.test(id)?"change":"input",relaySave));
 $("relayTest").addEventListener("click",async()=>{ const c=relayCfg(); relaySend(await relayRecord({zone:c.zone,type:"test",people:0,withId:0,noId:0,workers:[],share:null}),true); });
 $("relayExport").addEventListener("click",()=>download(new Blob([JSON.stringify({about:"Xid Relay ledger: each hash = SHA-256 of the entry fields (seq,time,zone,type,people,withId,noId,workers,share,frames,alerts,ref,latency,via,prev); fields that are absent are omitted serialized as JSON in that order.",events:relay.ledger},null,2)],{type:"application/json"}),"Xid-alert-ledger.json"));
 $("relayVerify").addEventListener("click",async()=>{ $("relayState").textContent=await relayVerify(); });
