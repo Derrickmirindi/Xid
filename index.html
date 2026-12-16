@@ -795,10 +795,20 @@ function paintResult(r) {
       ctx.fillStyle=color;ctx.fillRect(x,y,tw,th);
       ctx.fillStyle="#fff";ctx.fillText(tag,x+10,y+fs+4,Math.max(1,tw-20));
     });
-  } else {
+  } else if(!r.partial?.length) {
     const fs=Math.max(14,Math.round(w/55)); ctx.font=`700 ${fs}px Arial,sans-serif`;
     const stamp="NO PERSON DETECTED", sw=ctx.measureText(stamp).width+24;
     ctx.fillStyle="#111";ctx.fillRect(w-sw,0,sw,fs+16);ctx.fillStyle="#fff";ctx.fillText(stamp,w-sw+12,fs+6);
+  }
+  if(r.partial?.length) {
+    const fs=Math.max(12,Math.round(w/70)); ctx.font=`700 ${fs}px Arial,sans-serif`; ctx.lineWidth=Math.max(2,w/350);
+    for(const it of r.partial) {
+      const b={x1:it.box.x1*w/r.srcW,y1:it.box.y1*h/r.srcH,x2:it.box.x2*w/r.srcW,y2:it.box.y2*h/r.srcH};
+      ctx.setLineDash([8,6]); ctx.strokeStyle="#8a8a8a"; ctx.strokeRect(b.x1,b.y1,b.x2-b.x1,b.y2-b.y1); ctx.setLineDash([]);
+      const tag=it.why.toUpperCase(), tw=Math.min(w,ctx.measureText(tag).width+16), th=fs+10;
+      const x=clamp(b.x1,0,Math.max(0,w-tw)), y=b.y1-th>=0?b.y1-th:clamp(b.y1,0,Math.max(0,h-th));
+      ctx.fillStyle="#6b6b6b"; ctx.fillRect(x,y,tw,th); ctx.fillStyle="#fff"; ctx.fillText(tag,x+8,y+fs+2,Math.max(1,tw-16));
+    }
   }
   ctx.font=`${Math.max(12,Math.round(w/95))}px Arial,sans-serif`;
   const credit="Xid / Educational use only", cw=ctx.measureText(credit).width;
@@ -824,7 +834,9 @@ function updateInventory(r,elapsed,captured,mediaTime,settings) {
   $("stageLabel").hidden=false;
   const history=captured.kind==="image"?"":` ID card seen in ${framesWithId} of ${framesAnalyzed} analyzed frames.`;
   const evidence=it=>it.evidence==="face+tag"?`face ${pct(it.faceScore)}% + tag ${pct(it.tagScore)}%`:`lanyard + tag ${pct(it.tagScore)}%`;
-  if(!n) verdict("idle","No person detected",`Xid needs at least one visible person in the frame.${history}`);
+  const np=r.partial?.length||0;
+  if(!n&&np) verdict("idle","Person not fully in view",`${np===1?"The only person is":`All ${np} people are`} cut by the frame edge or too far away. Xid judges only people fully in view.${history}`);
+  else if(!n) verdict("idle","No person detected",`Xid needs at least one visible person in the frame.${history}`);
   else if(n===1&&k===1) verdict("yes","ID card",`${r.items[0].evidence==="face+tag"?"Face and ID tag found together":"Lanyard and ID tag found on the person"} · ${evidence(r.items[0])}.${history}`);
   else if(n===1) verdict("no","No ID card",`No face + tag pair or lanyard at or above the thresholds on this person.${history}`);
   else if(k===n) verdict("yes",`All ${n} people have an ID card`,`${r.items.map((it,i)=>`${i+1}: ${evidence(it)}`).join(" · ")}.${history}`);
@@ -840,7 +852,8 @@ function updateInventory(r,elapsed,captured,mediaTime,settings) {
   });
   $("peopleRows").replaceChildren(...rows); $("peopleTable").hidden=!rows.length;
   const unpairedNote=r.unpaired?`${r.unpaired} face or tag detection${r.unpaired===1?"":"s"} without a partner ignored: an ID needs a face with its tag, or a clear lanyard on a person.`:"";
-  $("renderNote").textContent=[personWarning,unpairedNote].filter(Boolean).join(" ");
+  const partialNote=np?`${np} person${np===1?"":"s"} at the frame edge or too far away ${np===1?"was":"were"} not judged (grey dashed box) and ${np===1?"is":"are"} not counted in alerts.`:"";
+  $("renderNote").textContent=[personWarning,partialNote,unpairedNote].filter(Boolean).join(" ");
   rendered={
     app:"Xid",usage:"Educational purposes only",models:{id:MODELS.id.url,person:models.person?MODELS.person.url:null},
     providerConfiguration:engine,capturedAt:new Date().toISOString(),sourceType:captured.kind,sourceName:captured.name,
@@ -851,7 +864,8 @@ function updateInventory(r,elapsed,captured,mediaTime,settings) {
     people:r.items.map((it,i)=>({number:i+1,hasIdCard:it.hasId,evidence:it.evidence,
       xyxy:[it.box.x1,it.box.y1,it.box.x2,it.box.y2],personConfidence:it.personScore,
       faceConfidence:it.faceScore,tagConfidence:it.tagScore})),
-    unpairedDetections:r.unpaired
+    unpairedDetections:r.unpaired,
+    notJudged:(r.partial||[]).map(it=>({reason:it.why,xyxy:[it.box.x1,it.box.y1,it.box.x2,it.box.y2],personConfidence:it.personScore}))
   };
   if(captured.kind!=="image") Object.assign(rendered,{framesAnalyzed,framesWithIdCard:framesWithId});
   $("savePng").disabled=$("saveJson").disabled=false;
@@ -891,9 +905,22 @@ async function tick(now) {
     const idCards=parseBoxes(idOut,settings.confidence,settings.iou,idLb).map(d=>toImage(d,idLb,sw,sh)).filter(Boolean);
     const people=personOut?parseBoxes(personOut,settings.personConf,settings.iou,personLb,MODELS.person.personClass).map(d=>toImage(d,personLb,sw,sh)).filter(Boolean):[];
     const r=decide(people,idCards);
+    // Automatic edge filter: a person without ID evidence whose box touches the left or right edge and stays on that
+    // side of the frame (an arm, a shoulder, someone walking out), or who is too small to judge, is not given a verdict.
+    const edge=0.015*sw;
+    r.partial=[];
+    r.items=r.items.filter(it=>{
+      if(it.hasId) return true;
+      const b=it.box, cutLeft=b.x1<=edge&&b.x2<0.5*sw, cutRight=b.x2>=sw-edge&&b.x1>0.5*sw;
+      const tiny=(b.x2-b.x1)*(b.y2-b.y1)<0.004*sw*sh;
+      // A fragment (arm, torso) touches two or more frame edges and has no head in the upper part of the frame.
+      const edges=(b.x1<=edge)+(b.x2>=sw-edge)+(b.y2>=sh-edge), fragment=edges>=2&&b.y1>0.3*sh;
+      if(cutLeft||cutRight||tiny||fragment) { it.why=tiny?"too far to judge":"partly out of view"; r.partial.push(it); return false; }
+      return true;
+    });
     // Report boxes in original source pixels; paint them in snapshot pixels.
     const scale=captured.width/sw;
-    r.items.forEach(it=>{it.box={x1:it.box.x1*scale,y1:it.box.y1*scale,x2:it.box.x2*scale,y2:it.box.y2*scale};});
+    [...r.items,...r.partial].forEach(it=>{it.box={x1:it.box.x1*scale,y1:it.box.y1*scale,x2:it.box.x2*scale,y2:it.box.y2*scale};});
     r.srcW=captured.width; r.srcH=captured.height;
     paintResult(r);
     updateInventory(r,performance.now()-t0,captured,mediaTime,settings);
