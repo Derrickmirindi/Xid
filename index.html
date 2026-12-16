@@ -371,6 +371,7 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
             <input id="iou" type="range" min=".1" max=".9" step=".05" value=".45" aria-describedby="nmsHint">
             <p id="nmsHint" class="hint">Merges duplicate boxes on the same person.</p>
           </div>
+          <label class="check"><input id="showMasks" type="checkbox" checked><span>Show the segmented ID card and lanyard (green fill)</span></label>
           <div class="field">
             <label for="maxFps">Video processing limit</label>
             <select id="maxFps"><option value="5">Up to 5 analyzed frames/s</option><option value="10" selected>Up to 10 analyzed frames/s</option><option value="15">Up to 15 analyzed frames/s</option><option value="30">Up to 30 analyzed frames/s</option></select>
@@ -537,6 +538,7 @@ const VIDEO_EXT = /\.(mp4|m4v|mov|qt|webm|mkv|ogv|ogg|3gp|3g2|avi)$/i;
 const VIDEO_ACCEPT = "video/*,.mp4,.m4v,.mov,.webm,.mkv,.ogv,.3gp";
 const OK_COLOR = "#00a86b", NO_COLOR = "#e0002a";
 const $ = id => document.getElementById(id);
+const maskLayer=document.createElement("canvas"), maskCtx=maskLayer.getContext("2d");
 const cropCanvas=document.createElement("canvas"), cropCtx=cropCanvas.getContext("2d");
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
 const video = $("video");
@@ -705,10 +707,35 @@ function parseBoxes(out,confidence,nmsThreshold,lb,onlyClass=null) {
     const cx=at(i,0),cy=at(i,1),w=at(i,2),h=at(i,3);
     const x1=clamp(cx-w/2,0,lb.inW),x2=clamp(cx+w/2,0,lb.inW),y1=clamp(cy-h/2,0,lb.inH),y2=clamp(cy+h/2,0,lb.inH);
     if(x2<=x1||y2<=y1) continue;
-    rows.push({x1,y1,x2,y2,score:Math.min(score,1),cls});
+    rows.push({x1,y1,x2,y2,score:Math.min(score,1),cls,coef:nm?Float32Array.from({length:nm},(_,k)=>at(i,4+nc+k)):null});
   }
   rows.sort((x,y)=>y.score-x.score);
   return nms(rows.slice(0,CONFIG.maxCandidates),nmsThreshold);
+}
+/* Instance segmentation: mask = sigmoid(coefficients · prototypes), cut to the detection box (YOLOv8-seg).
+   Decoded on the 160 x 160 prototype grid, then drawn stretched over the box: a pixel is "ID card" where the logit is above 0. */
+function decodeMask(d,out,lb) {
+  const proto=Object.values(out).find(t=>t.dims.length===4&&t.dims[0]===1);
+  if(!proto||!d.coef) return null;
+  const [,nm,ph,pw]=proto.dims, P=proto.data, sx=pw/lb.inW, sy=ph/lb.inH;
+  const x1=Math.max(0,Math.floor(d.x1*sx)), y1=Math.max(0,Math.floor(d.y1*sy)), x2=Math.min(pw,Math.ceil(d.x2*sx)), y2=Math.min(ph,Math.ceil(d.y2*sy));
+  const w=x2-x1, h=y2-y1; if(w<1||h<1) return null;
+  const m=document.createElement("canvas"); m.width=w; m.height=h;
+  const mc=m.getContext("2d"), img=mc.createImageData(w,h), plane=ph*pw; let on=0;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const pi=(y1+y)*pw+x1+x; let v=0;
+    for(let k=0;k<nm;k++) v+=d.coef[k]*P[k*plane+pi];
+    if(v>0) { const o=4*(y*w+x); img.data[o]=0; img.data[o+1]=200; img.data[o+2]=120; img.data[o+3]=255; on++; }
+  }
+  if(!on) return null;
+  mc.putImageData(img,0,0);
+  return {canvas:m, lbBox:{x1:x1/sx,y1:y1/sy,x2:x2/sx,y2:y2/sy,score:0}, share:on/(w*h)};
+}
+function withMask(d,out,lb,w,h,dx=0,dy=0) {
+  const b=toImage(d,lb,w,h); if(!b) return null;
+  const m=decodeMask(d,out,lb), mb=m&&toImage(m.lbBox,lb,w,h);
+  const shift=q=>({x1:q.x1+dx,y1:q.y1+dy,x2:q.x2+dx,y2:q.y2+dy,score:q.score});
+  return {...shift(b), mask:mb?{canvas:m.canvas,box:shift(mb),share:m.share}:null};
 }
 /* Letterbox space → source-image pixels. */
 function toImage(d,lb,w,h) {
@@ -759,7 +786,7 @@ function decide(people,idDets) {
     const pair=pairs.find(q=>!usedPairs.has(q)&&overlapOfSmaller(p,q)>=CONFIG.matchOverlap);
     if(pair) {
       usedPairs.add(pair);
-      items.push({box:pair,hasId:true,evidence:"face+tag",idScore:pair.score,faceScore:pair.face.score,tagScore:pair.tag.score,personScore:p.score});
+      items.push({box:pair,tagDet:pair.tag,faceDet:pair.face,hasId:true,evidence:"face+tag",idScore:pair.score,faceScore:pair.face.score,tagScore:pair.tag.score,personScore:p.score});
       continue;
     }
     const tag=idDets.filter(d=>!usedDets.has(d)&&isLoneTag(d,p)).sort((a,b)=>b.score-a.score)[0];
@@ -767,13 +794,13 @@ function decide(people,idDets) {
       usedDets.add(tag);
       const cx=(tag.x1+tag.x2)/2, half=0.18*(p.x2-p.x1);
       const box={x1:Math.max(p.x1,Math.min(tag.x1,cx-half)),y1:Math.min(p.y1,tag.y1),x2:Math.min(p.x2,Math.max(tag.x2,cx+half)),y2:tag.y2};
-      items.push({box,hasId:true,evidence:"lanyard",idScore:tag.score,faceScore:null,tagScore:tag.score,personScore:p.score});
+      items.push({box,tagDet:tag,hasId:true,evidence:"lanyard",idScore:tag.score,faceScore:null,tagScore:tag.score,personScore:p.score});
       continue;
     }
     items.push({box:p,hasId:false,evidence:null,idScore:null,faceScore:null,tagScore:null,personScore:p.score});
   }
   for(const pair of pairs) if(!usedPairs.has(pair))
-    items.push({box:pair,hasId:true,evidence:"face+tag",idScore:pair.score,faceScore:pair.face.score,tagScore:pair.tag.score,personScore:null});
+    items.push({box:pair,tagDet:pair.tag,faceDet:pair.face,hasId:true,evidence:"face+tag",idScore:pair.score,faceScore:pair.face.score,tagScore:pair.tag.score,personScore:null});
   items.sort((a,b)=>a.box.x1-b.box.x1); // Number people left to right.
   const counted=items.reduce((n,it)=>n+(it.evidence==="face+tag"?2:it.evidence==="lanyard"?1:0),0);
   return {items,withId:items.filter(it=>it.hasId).length,unpaired:idDets.length-counted};
@@ -782,6 +809,14 @@ function paintResult(r) {
   const w=snapshot.width,h=snapshot.height;
   if(canvas.width!==w||canvas.height!==h) { canvas.width=w;canvas.height=h; }
   ctx.drawImage(snapshot,0,0);
+  // Segmented ID card: a translucent green fill with a crisp outline, drawn under the boxes.
+  const masks=r.items.flatMap(it=>[it.tagDet?.mask]).filter(Boolean);
+  if(masks.length&&$("showMasks").checked) {
+    if(maskLayer.width!==w||maskLayer.height!==h) { maskLayer.width=w; maskLayer.height=h; }
+    maskCtx.clearRect(0,0,w,h);
+    for(const m of masks) maskCtx.drawImage(m.canvas,m.box.x1,m.box.y1,m.box.x2-m.box.x1,m.box.y2-m.box.y1);
+    ctx.save(); ctx.globalAlpha=.45; ctx.drawImage(maskLayer,0,0); ctx.restore();
+  }
   if(r.items.length) {
     const many=r.items.length>1, fs=Math.max(many?13:16,Math.round(w/(many?60:45)));
     ctx.lineWidth=Math.max(3,w/250); ctx.font=`700 ${fs}px Arial,sans-serif`;
@@ -864,7 +899,7 @@ function updateInventory(r,elapsed,captured,mediaTime,settings) {
     personConfidenceThreshold:settings.personConf,idCardConfidenceThreshold:settings.confidence,nmsIoU:settings.iou,
     people:r.items.map((it,i)=>({number:i+1,hasIdCard:it.hasId,evidence:it.evidence,
       xyxy:[it.box.x1,it.box.y1,it.box.x2,it.box.y2],personConfidence:it.personScore,
-      faceConfidence:it.faceScore,tagConfidence:it.tagScore})),
+      faceConfidence:it.faceScore,tagConfidence:it.tagScore,idCardMaskFill:it.tagDet?.mask?+it.tagDet.mask.share.toFixed(3):null})),
     unpairedDetections:r.unpaired,
     notJudged:(r.partial||[]).map(it=>({reason:it.why,xyxy:[it.box.x1,it.box.y1,it.box.x2,it.box.y2],personConfidence:it.personScore}))
   };
@@ -903,7 +938,7 @@ async function tick(now) {
       personOut=await run(current.person,personLb);
     }
     if(epoch!==sourceEpoch||loading||current.id!==models.id) return;
-    const idCards=parseBoxes(idOut,settings.confidence,settings.iou,idLb).map(d=>toImage(d,idLb,sw,sh)).filter(Boolean);
+    const idCards=parseBoxes(idOut,settings.confidence,settings.iou,idLb).map(d=>withMask(d,idOut,idLb,sw,sh)).filter(Boolean);
     const people=personOut?parseBoxes(personOut,settings.personConf,settings.iou,personLb,MODELS.person.personClass).map(d=>toImage(d,personLb,sw,sh)).filter(Boolean):[];
     const r=decide(people,idCards);
     // Automatic second look: small badges vanish when a whole frame is shrunk to the model's input size, so every person
@@ -921,8 +956,7 @@ async function tick(now) {
       const lb=letterbox(cropCanvas,cropCanvas.width,cropCanvas.height,current.id.w,current.id.h); disposables.push(lb.tensor);
       const out=await run(current.id,lb);
       if(epoch!==sourceEpoch||loading||current.id!==models.id) return;
-      const dets=parseBoxes(out,settings.confidence,settings.iou,lb).map(d=>toImage(d,lb,cropCanvas.width,cropCanvas.height)).filter(Boolean)
-        .map(d=>({x1:d.x1+X1,y1:d.y1+Y1,x2:d.x2+X1,y2:d.y2+Y1,score:d.score}));
+      const dets=parseBoxes(out,settings.confidence,settings.iou,lb).map(d=>withMask(d,out,lb,cropCanvas.width,cropCanvas.height,X1,Y1)).filter(Boolean);
       const again=decide([{x1:b.x1,y1:b.y1,x2:b.x2,y2:b.y2,score:it.personScore}],dets).items.find(x=>x.hasId&&x.personScore!==null);
       if(again) { again.secondLook=true; r.items[k]=again; r.withId++; }
     }
@@ -1135,6 +1169,7 @@ for(const id of ["conf","personConf","iou"]) $(id).addEventListener("input",()=>
   clearTimeout(sliderTimer);sliderTimer=setTimeout(requestInference,120);
 });
 $("maxFps").addEventListener("change",requestInference);
+$("showMasks").addEventListener("change",requestInference);
 $("backend").addEventListener("change",loadModel);$("retry").addEventListener("click",loadModel);
 $("savePng").addEventListener("click",()=>{
   if(!rendered) return;
