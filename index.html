@@ -404,8 +404,8 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
             <section class="channel" aria-labelledby="chMailTitle">
               <div class="ch-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 7 8.5-7"/></svg><h3 id="chMailTitle">Mail</h3><span id="chMailState" class="ch-dot">off</span></div>
               <div class="field"><label for="relayEmail">Email address</label>
-                <input id="relayEmail" type="email" multiple maxlength="200" autocomplete="off" placeholder="ceo@company.com, deputy@company.com" aria-describedby="relayEmailHint">
-                <p id="relayEmailHint" class="hint">Alert emails are sent free through Web3Forms. Separate several addresses with commas; the first is the inbox registered for this app.</p></div>
+                <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com" aria-describedby="relayEmailHint">
+                <p id="relayEmailHint" class="hint">Alert emails are sent free through Web3Forms to the inbox registered for this app.</p></div>
               <div class="field"><label for="relayMailWhen">Send email</label>
                 <select id="relayMailWhen"><option value="esc2">If an alert is not acknowledged in 2 min</option><option value="esc5">If an alert is not acknowledged in 5 min</option><option value="esc15">If an alert is not acknowledged in 15 min</option><option value="all" selected>Every detection, automatically</option><option value="summary">Summaries only</option><option value="off">Never</option></select></div>
               <div id="pvMail" class="ch-preview" aria-label="Preview of the email"></div>
@@ -1289,7 +1289,7 @@ async function relayMail(c,e,m) {
     // Web3Forms: the access key is tied to the recipient's address, so the email can only go to that inbox.
     const ack=e.type==="alert"||e.type==="escalate"?`\n\nAcknowledge: ${relayAckLink(c,e.type==="escalate"?e.ref:e.seq)}`:"";
     const r=await fetch("https://api.web3forms.com/submit",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},
-      body:JSON.stringify({access_key:c.mailKey,...(c.email.split(/[,;\s]+/).filter(Boolean).length>1?{ccemail:c.email.split(/[,;\s]+/).filter(Boolean).slice(1).join("; ")}:{}),subject:m.title,from_name:"Xid Relay",message:`${m.text}\n\nZone: ${c.zone}\nLedger entry: #${e.seq} ${e.hash.slice(0,16)}${ack}`}),signal:AbortSignal.timeout(30000)});
+      body:JSON.stringify({access_key:c.mailKey,subject:m.title,from_name:"Xid Relay",message:`${m.text}\n\nZone: ${c.zone}\nLedger entry: #${e.seq} ${e.hash.slice(0,16)}${ack}`}),signal:AbortSignal.timeout(30000)});
     let j={}; try { j=await r.json(); } catch {}
     return r.ok&&j.success?"mail sent":`mail failed (${r.status}${j.message?": "+j.message:""})`;
   }
