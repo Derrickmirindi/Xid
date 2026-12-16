@@ -424,6 +424,7 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
             <label for="relaySummary">Summary report</label>
             <select id="relaySummary"><option value="0">Off</option><option value="15">Every 15 min</option><option value="60" selected>Every hour</option><option value="480">Every 8 h (one shift)</option></select>
           </div>
+          <label class="check"><input id="relayImage" type="checkbox" checked><span>Attach the analyzed image (boxes and numbers) to the phone notification, with a link in the email. ntfy.sh keeps it for 3 hours.</span></label>
           <label class="check"><input id="relayOn" type="checkbox"><span>Send alerts. I confirm the people in view have been told that this camera checks for ID cards.</span></label>
           <p id="relayState" class="relay-state" data-on="false">Alerts off. Events are still logged on this device.</p>
           <div class="relay-row">
@@ -1203,10 +1204,10 @@ function relayCfg() {
   return {zone:($("relayZone").value.trim()||"Camera 1").slice(0,40), topic:$("relayTopic").value.trim().replace(/[^A-Za-z0-9_-]/g,""),
     email:$("relayEmail").value.trim(), mailKey:RELAY_MAIL_KEY, mailWhen:$("relayMailWhen").value, phone:$("relayPhone").value.replace(/[^0-9+]/g,""),
     gateway:$("relayGateway").value.trim(), hold:+$("relayHold").value, cooldown:+$("relayCooldown").value*60,
-    summary:+$("relaySummary").value*60, on:$("relayOn").checked};
+    summary:+$("relaySummary").value*60, on:$("relayOn").checked, image:$("relayImage").checked};
 }
 function relaySave() {
-  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60,on:c.on,v2:1}));
+  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60,on:c.on,image:c.image,v2:1}));
   $("relaySubscribe").href=`${RELAY_SERVER}/${encodeURIComponent(c.topic)}`;
   $("relayHoldValue").textContent=`${c.hold} s`; $("relayCooldownValue").textContent=`${c.cooldown/60} min`;
   const st=$("relayState"); st.dataset.on=String(c.on&&!!c.topic);
@@ -1218,7 +1219,7 @@ function relaySave() {
 }
 function relayLoad() {
   let v={}; try { v=JSON.parse(localStorage.getItem("xidRelay")||"{}"); } catch {}
-  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen&&!(v.mailWhen==="esc5"&&!v.v2)) $("relayMailWhen").value=v.mailWhen; $("relayOn").checked=!!v.on;
+  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen&&!(v.mailWhen==="esc5"&&!v.v2)) $("relayMailWhen").value=v.mailWhen; $("relayOn").checked=!!v.on; if(v.image===false) $("relayImage").checked=false;
   if(v.hold) $("relayHold").value=v.hold; if(v.cooldown) $("relayCooldown").value=v.cooldown; if(v.summary!=null) $("relaySummary").value=String(v.summary);
   try { relay.ledger=JSON.parse(localStorage.getItem("xidLedger")||"[]"); } catch { relay.ledger=[]; }
   relay.ledger.slice(-6).forEach(relayShow);
@@ -1262,7 +1263,7 @@ function relayCount(e,when) {
 }
 function relayMessage(e) {
   const when=new Date(e.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
-  const tail=`\nAnonymous: numbered left to right, no names or images are sent. Ledger #${e.seq} ${e.hash.slice(0,8)}`;
+  const tail=`\nNumbered left to right; no names are sent. Ledger #${e.seq} ${e.hash.slice(0,8)}`;
   if(e.type==="alert") return {title:`Xid ${e.zone}: ${e.noId} of ${e.people} without ID card`, priority:e.noId>1?5:4, tags:"rotating_light",
     text:relayCount(e,when)+(e.share<1?`\nSeen in ${Math.round(e.share*100)}% of frames.`:"")+tail};
   if(e.type==="report") return {title:`Xid ${e.zone}: ${e.withId} of ${e.people} with ID card`, priority:3, tags:"white_check_mark", text:relayCount(e,when)+tail};
@@ -1275,11 +1276,17 @@ function relayMessage(e) {
 const relayAckTopic=topic=>`${topic}-ack`;
 const relayDur=sec=>sec<90?`${Math.round(sec)} s`:`${Math.round(sec/60)} min`;
 function relayAckLink(c,seq) { return `${RELAY_SERVER}/${relayAckTopic(c.topic)}/publish?message=${encodeURIComponent("ack "+seq)}`; }
-async function relayPush(c,e,m) {
+async function relayPush(c,e,m,shot=null) {
   const q=new URLSearchParams({title:m.title,priority:String(m.priority),tags:m.tags});
   if(location.protocol==="https:") q.set("click",location.href.split("#")[0]);
   if(e.type==="alert") q.set("actions",`http, Acknowledge, ${RELAY_SERVER}/${relayAckTopic(c.topic)}, body=ack ${e.seq}, clear=true`);
-  const r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text,signal:AbortSignal.timeout(20000)});
+  let r;
+  if(shot) {  // ntfy stores the image as an attachment (free, kept 3 hours) and shows it in the notification.
+    const blob=await new Promise(res=>shot.toBlob(res,"image/jpeg",0.82));
+    q.set("filename",`xid-${c.zone.replace(/\W+/g,"-")}-${e.seq}.jpg`); q.set("message",m.text);
+    r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"PUT",body:blob,signal:AbortSignal.timeout(30000)});
+    if(r.ok) { try { e.imageUrl=(await r.json()).attachment?.url||null; } catch {} return "push + image sent"; }
+  } else r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text,signal:AbortSignal.timeout(20000)});
   if(r.ok) return "push sent";
   let why=""; try { why=(await r.json()).error||""; } catch {}
   return `push failed (${r.status}${why?": "+why:""})`;
@@ -1289,7 +1296,7 @@ async function relayMail(c,e,m) {
     // Web3Forms: the access key is tied to the recipient's address, so the email can only go to that inbox.
     const ack=e.type==="alert"||e.type==="escalate"?`\n\nAcknowledge: ${relayAckLink(c,e.type==="escalate"?e.ref:e.seq)}`:"";
     const r=await fetch("https://api.web3forms.com/submit",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},
-      body:JSON.stringify({access_key:c.mailKey,subject:m.title,from_name:"Xid Relay",message:`${m.text}\n\nZone: ${c.zone}\nLedger entry: #${e.seq} ${e.hash.slice(0,16)}${ack}`}),signal:AbortSignal.timeout(30000)});
+      body:JSON.stringify({access_key:c.mailKey,subject:m.title,from_name:"Xid Relay",message:`${m.text}${e.imageUrl?`\n\nAnalyzed image (link valid for 3 hours): ${e.imageUrl}`:""}\n\nZone: ${c.zone}\nLedger entry: #${e.seq} ${e.hash.slice(0,16)}${ack}`}),signal:AbortSignal.timeout(30000)});
     let j={}; try { j=await r.json(); } catch {}
     return r.ok&&j.success?"mail sent":`mail failed (${r.status}${j.message?": "+j.message:""})`;
   }
@@ -1311,13 +1318,17 @@ function relayWantsMail(c,e) {
   if(c.mailWhen==="all") return e.type!=="ack";
   return e.type==="summary";
 }
-async function relaySend(e,force=false,msg=null) {
+async function relaySend(e,force=false,msg=null,shot=null) {
   const c=relayCfg(), li=relayShow(e), m=msg||relayMessage(e), out=[];
   relayPreview(e,m);
   if(!(c.on||force)) { li.lastChild.textContent+=" · logged only"; return; }
   const jobs=[];
-  if(c.topic&&e.type!=="ack") jobs.push(relayPush(c,e,m));
-  if(relayWantsMail(c,e)) jobs.push(relayMail(c,e,m));
+  if(c.topic&&e.type!=="ack"&&shot&&relayWantsMail(c,e)) {  // The email links the image, so the push goes first.
+    jobs.push(relayPush(c,e,m,shot).catch(x=>x).then(async v=>{ const mail=await relayMail(c,e,m).catch(x=>x); return v instanceof Error||mail instanceof Error?Promise.reject(v instanceof Error?v:mail):`${v} · ${mail}`; }));
+  } else {
+    if(c.topic&&e.type!=="ack") jobs.push(relayPush(c,e,m,shot));
+    if(relayWantsMail(c,e)) jobs.push(relayMail(c,e,m));
+  }
   if(c.gateway&&c.phone&&(e.type==="escalate"||e.type==="test")) jobs.push(relayGatewaySend(c,e,m,"sms"));
   if(e.type==="alert") relay.pending.set(e.seq,{t:Date.now(),escalated:false,event:e,msg:m});
   for(const r of await Promise.allSettled(jobs)) out.push(r.status==="fulfilled"?r.value:r.reason?.name==="TimeoutError"?"timed out":"failed (offline)");
@@ -1368,6 +1379,12 @@ function relayPreview(e,m) {
 }
 function relayReset() { relay.win=[]; relay.incident=null; relay.lastCount=0; }
 function relayStats() { return relay.stats||(relay.stats={since:Date.now(),frames:0,seen:0,withId:0,peak:0,alerts:0}); }
+function relayShot() {  // A copy of the annotated frame at the moment of the event, at most 1280 px wide.
+  if(!$("relayImage").checked||!canvas.width) return null;
+  const k=Math.min(1,1280/canvas.width), c=document.createElement("canvas");
+  c.width=Math.round(canvas.width*k); c.height=Math.round(canvas.height*k); c.getContext("2d").drawImage(canvas,0,0,c.width,c.height);
+  return c;
+}
 async function relayObserve(r,kind) {
   const now=Date.now()/1000, c=relayCfg(), st=relayStats();
   const workers=r.items.map((it,i)=>it.hasId?0:i+1).filter(Boolean);
@@ -1375,7 +1392,8 @@ async function relayObserve(r,kind) {
   if(kind==="image") {  // A photo is one observation: alert at most once per photo.
     if(r.items.length&&relay.imageSent!==sourceEpoch) {
       relay.imageSent=sourceEpoch; if(workers.length) st.alerts++;
-      relaySend(await relayRecord({zone:c.zone,type:workers.length?"alert":"report",people:r.items.length,withId:r.withId,noId:workers.length,workers,share:1}));
+      const shot=relayShot();
+      relaySend(await relayRecord({zone:c.zone,type:workers.length?"alert":"report",people:r.items.length,withId:r.withId,noId:workers.length,workers,share:1}),false,null,shot);
     }
   } else {
     relay.win.push({t:now,n:r.items.length,withId:r.withId,workers});
@@ -1390,7 +1408,8 @@ async function relayObserve(r,kind) {
       const due=!relay.incident||noId>relay.lastCount||now-relay.lastSent>=c.cooldown;
       if(due) {
         relay.incident=relay.incident||{start:now}; relay.lastSent=now; relay.lastCount=noId; st.alerts++;
-        relaySend(await relayRecord({zone:c.zone,type:"alert",people:rep.n,withId:rep.withId,noId,workers:rep.workers,share:+share.toFixed(2)}));
+        const shot=relayShot();
+        relaySend(await relayRecord({zone:c.zone,type:"alert",people:rep.n,withId:rep.withId,noId,workers:rep.workers,share:+share.toFixed(2)}),false,null,shot);
       }
     } else if(relay.incident&&span>=0.8*c.hold&&relay.win.length>=3&&share<=0.1) {
       { // Clear once the hold window is (almost) free of people without ID.
@@ -1414,7 +1433,7 @@ async function relayVerify() {
   }
   return relay.ledger.length?`Ledger intact: ${relay.ledger.length} events, last hash ${prev.slice(0,8)}.`:"Ledger empty.";
 }
-["relayZone","relayTopic","relayEmail","relayPhone","relayGateway","relayHold","relayCooldown","relaySummary","relayMailWhen","relayOn"].forEach(id=>$(id).addEventListener(/Summary|MailWhen|On$/.test(id)?"change":"input",relaySave));
+["relayZone","relayTopic","relayEmail","relayPhone","relayGateway","relayHold","relayCooldown","relaySummary","relayMailWhen","relayOn","relayImage"].forEach(id=>$(id).addEventListener(/Summary|MailWhen|On$|Image$/.test(id)?"change":"input",relaySave));
 $("relayTest").addEventListener("click",async()=>{ const c=relayCfg(); relaySend(await relayRecord({zone:c.zone,type:"test",people:0,withId:0,noId:0,workers:[],share:null}),true); });
 $("relayExport").addEventListener("click",()=>download(new Blob([JSON.stringify({about:"Xid Relay ledger: each hash = SHA-256 of the entry fields (seq,time,zone,type,people,withId,noId,workers,share,frames,alerts,ref,latency,via,prev); fields that are absent are omitted serialized as JSON in that order.",events:relay.ledger},null,2)],{type:"application/json"}),"Xid-alert-ledger.json"));
 $("relayVerify").addEventListener("click",async()=>{ $("relayState").textContent=await relayVerify(); });

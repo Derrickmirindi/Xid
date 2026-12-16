@@ -48,6 +48,8 @@
   <h2>Optional phone alerts (website only)</h2>
   <p>The Xid website has an optional, off-by-default feature, “Alerts to a phone”. When the person running the site turns it on, the site sends short text alerts to the ntfy push service (ntfy.sh) on a topic they choose. An alert contains only the camera or zone name they typed, the time, counts of people with and without a visible ID card, anonymous left-to-right numbers such as “Worker 2”, and a short ledger code. It never contains an image, a face, a name, or any other identifier. Anyone who knows the topic name can read its alerts. If an email address is entered, the same text is also sent by email through Web3Forms (web3forms.com), or FormSubmit (formsubmit.co) if no Web3Forms key is set, and, if an SMS and call gateway is configured, through that gateway to the phone number entered. A tap on “Acknowledge” sends the word “ack” and the alert number back through ntfy. The email address and phone number are stored only in that browser. A log of alert events is kept in the browser's local storage on that device. The Android app does not include this feature.</p>
 
+  <p><strong>Analyzed image.</strong> If “Attach the analyzed image” is on (it is on by default when alerts are turned on), each alert also uploads the annotated frame (boxes, numbers and ID masks, at most 1280 pixels wide) to ntfy.sh as an attachment. ntfy.sh deletes it after about 3 hours. Anyone who has the link can open it until then, and the alert email contains that link. Turn the option off to send counts and numbers only.</p>
+
   <h2>Children</h2>
   <p>Xid is not directed at children under 13 and does not knowingly collect any information from anyone.</p>
 
