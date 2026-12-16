@@ -540,6 +540,7 @@ const VIDEO_EXT = /\.(mp4|m4v|mov|qt|webm|mkv|ogv|ogg|3gp|3g2|avi)$/i;
 const VIDEO_ACCEPT = "video/*,.mp4,.m4v,.mov,.webm,.mkv,.ogv,.3gp";
 const OK_COLOR = "#00a86b", NO_COLOR = "#e0002a";
 const $ = id => document.getElementById(id);
+const cropCanvas=document.createElement("canvas"), cropCtx=cropCanvas.getContext("2d");
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
 const video = $("video");
 const snapshot = document.createElement("canvas"), sctx = snapshot.getContext("2d");
@@ -836,7 +837,7 @@ function updateInventory(r,elapsed,captured,mediaTime,settings) {
   $("stageLabel").textContent=captured.kind==="image"?"IMAGE / ANALYZED":`${captured.kind==="camera"?"LIVE":"VIDEO"} / ${formatTime(mediaTime)}`;
   $("stageLabel").hidden=false;
   const history=captured.kind==="image"?"":` ID card seen in ${framesWithId} of ${framesAnalyzed} analyzed frames.`;
-  const evidence=it=>it.evidence==="face+tag"?`face ${pct(it.faceScore)}% + tag ${pct(it.tagScore)}%`:`lanyard + tag ${pct(it.tagScore)}%`;
+  const evidence=it=>(it.evidence==="face+tag"?`face ${pct(it.faceScore)}% + tag ${pct(it.tagScore)}%`:`lanyard + tag ${pct(it.tagScore)}%`)+(it.secondLook?" (zoomed second look)":"");
   const np=r.partial?.length||0;
   if(!n&&np) verdict("idle","Person not fully in view",`${np===1?"The only person is":`All ${np} people are`} cut by the frame edge or too far away. Xid judges only people fully in view.${history}`);
   else if(!n) verdict("idle","No person detected",`Xid needs at least one visible person in the frame.${history}`);
@@ -908,6 +909,26 @@ async function tick(now) {
     const idCards=parseBoxes(idOut,settings.confidence,settings.iou,idLb).map(d=>toImage(d,idLb,sw,sh)).filter(Boolean);
     const people=personOut?parseBoxes(personOut,settings.personConf,settings.iou,personLb,MODELS.person.personClass).map(d=>toImage(d,personLb,sw,sh)).filter(Boolean):[];
     const r=decide(people,idCards);
+    // Automatic second look: small badges vanish when a whole frame is shrunk to the model's input size, so every person
+    // still judged "no ID" is re-checked on a zoomed crop of that person. A crop is used only when it enlarges the person
+    // by at least 1.4 times; a badge found there turns the verdict into "ID card".
+    for(let k=0;k<r.items.length;k++) {
+      const it=r.items[k];
+      if(it.hasId||it.personScore===null) continue;
+      const b=it.box, mw=(b.x2-b.x1)*0.08, mh=(b.y2-b.y1)*0.05;
+      const X1=Math.max(0,b.x1-mw), Y1=Math.max(0,b.y1-mh), X2=Math.min(sw,b.x2+mw), Y2=Math.min(sh,b.y2+mh), cw=X2-X1, ch=Y2-Y1;
+      const gain=Math.min(current.id.w/cw,current.id.h/ch)/Math.min(current.id.w/sw,current.id.h/sh);
+      if(gain<1.4||cw<32||ch<32) continue;
+      cropCanvas.width=Math.round(cw); cropCanvas.height=Math.round(ch);
+      cropCtx.drawImage(snapshot,X1,Y1,cw,ch,0,0,cropCanvas.width,cropCanvas.height);
+      const lb=letterbox(cropCanvas,cropCanvas.width,cropCanvas.height,current.id.w,current.id.h); disposables.push(lb.tensor);
+      const out=await run(current.id,lb);
+      if(epoch!==sourceEpoch||loading||current.id!==models.id) return;
+      const dets=parseBoxes(out,settings.confidence,settings.iou,lb).map(d=>toImage(d,lb,cropCanvas.width,cropCanvas.height)).filter(Boolean)
+        .map(d=>({x1:d.x1+X1,y1:d.y1+Y1,x2:d.x2+X1,y2:d.y2+Y1,score:d.score}));
+      const again=decide([{x1:b.x1,y1:b.y1,x2:b.x2,y2:b.y2,score:it.personScore}],dets).items.find(x=>x.hasId&&x.personScore!==null);
+      if(again) { again.secondLook=true; r.items[k]=again; r.withId++; }
+    }
     // Automatic edge filter: a person without ID evidence whose box touches the left or right edge and stays on that
     // side of the frame (an arm, a shoulder, someone walking out), or who is too small to judge, is not given a verdict.
     const edge=0.015*sw;
