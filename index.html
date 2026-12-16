@@ -249,6 +249,22 @@ button:active:not(:disabled) { transform:none; box-shadow:none; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
 
 /* Xid Relay */
+.channels { display:grid; gap:var(--s2); margin-top:var(--s2); }
+.channel { border:1px solid var(--line); padding:var(--s2); min-width:0; }
+.ch-head { display:flex; align-items:center; gap:var(--s1); }
+.ch-head svg { width:22px; height:22px; flex:none; color:var(--ink); }
+.ch-head h3 { font-size:16px; margin:0; flex:1; }
+.ch-dot { font:var(--small)/var(--lh) var(--mono); color:var(--muted); }
+.ch-dot[data-on=true] { color:var(--ok); }
+.ch-preview { margin-top:var(--s2); padding:var(--s1) var(--s2); background:var(--panel); font-size:var(--small); line-height:20px; min-width:0; overflow-wrap:anywhere; }
+.ch-preview b { display:block; }
+.ch-preview span { display:block; color:var(--muted); white-space:pre-line; }
+.ch-preview em { display:inline-block; margin-top:6px; font-style:normal; font-weight:600; color:var(--accent); }
+.ch-preview .pv-label { font:var(--small)/var(--lh) var(--mono); color:var(--muted); }
+input[type=tel],input[type=url] { width:100%; min-height:48px; padding:0 var(--s1); border:1px solid var(--line); background:var(--paper); color:var(--ink); font:inherit; margin-top:8px; }
+.relay-log li[data-kind=ack] span:first-child { color:var(--ok); }
+.relay-log li[data-kind=escalate] span:first-child { color:var(--accent); }
+
 .relay-log { list-style:none; margin:var(--s1) 0 0; padding:0; font:var(--small)/var(--lh) var(--mono); }
 .relay-log li { display:grid; grid-template-columns:auto 1fr; gap:var(--s1); padding:4px 0; box-shadow:inset 0 -1px var(--line); min-width:0; }
 .relay-log li span:last-child { overflow-wrap:anywhere; }
@@ -362,8 +378,8 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
         </details>
 
         <details id="relaySettings" class="control-group settings">
-          <summary>04 / Alerts to a phone</summary>
-          <p class="hint">Xid Relay sends an alert to the manager's phone when a person without a visible ID card stays in view. Free, through the ntfy app; no server, no account. Only counts and anonymous numbers leave this device: never an image, a face, or a name.</p>
+          <summary>04 / Alerts to the CEO</summary>
+          <p class="hint">Xid Relay alerts the CEO by phone and by email when a person without a visible ID card stays in view. The phone alert carries an Acknowledge button; an alert nobody acknowledges escalates to email (and later to SMS or a call). Free; no server. Only counts and anonymous numbers leave this device: never an image, a face, or a name.</p>
           <div class="field">
             <label for="relayZone">Camera or zone name</label>
             <input id="relayZone" type="text" maxlength="40" value="Gate A" autocomplete="off">
@@ -373,10 +389,26 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
             <input id="relayTopic" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="relayTopicHint">
             <p id="relayTopicHint" class="hint">Install the free ntfy app on the receiving phone and subscribe to this topic, or open <a id="relaySubscribe" href="#" target="_blank" rel="noopener">its web page</a>. Anyone who knows the topic can read it, so keep the random name.</p>
           </div>
-          <div class="field">
-            <label for="relayEmail">Copy by email (optional)</label>
-            <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com">
-            <p class="hint">ntfy.sh only sends email for signed-in accounts, so leave this empty for free push alerts.</p>
+          <div class="channels">
+            <section class="channel" aria-labelledby="chPhoneTitle">
+              <div class="ch-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg><h3 id="chPhoneTitle">Phone</h3><span id="chPhoneState" class="ch-dot">off</span></div>
+              <p class="hint">Push alert to the ntfy app on the topic above, now and for free. SMS or a voice call needs a gateway (optional, for later).</p>
+              <div class="field"><label for="relayPhone">Phone number for SMS or calls</label>
+                <input id="relayPhone" type="tel" maxlength="20" autocomplete="off" placeholder="+1 555 000 0000"></div>
+              <div class="field"><label for="relayGateway">SMS and call gateway URL (optional)</label>
+                <input id="relayGateway" type="url" maxlength="200" autocomplete="off" placeholder="https://your-gateway.example/alert" aria-describedby="relayGatewayHint">
+                <p id="relayGatewayHint" class="hint">Leave empty until a Twilio gateway is deployed; see relay-gateway.js in the repository.</p></div>
+              <div id="pvPhone" class="ch-preview" aria-label="Preview of the phone alert"></div>
+            </section>
+            <section class="channel" aria-labelledby="chMailTitle">
+              <div class="ch-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 7 8.5-7"/></svg><h3 id="chMailTitle">Mail</h3><span id="chMailState" class="ch-dot">off</span></div>
+              <div class="field"><label for="relayEmail">Email address</label>
+                <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com" aria-describedby="relayEmailHint">
+                <p id="relayEmailHint" class="hint">Sent free through FormSubmit. The first email asks the address owner to confirm once; alerts arrive after that.</p></div>
+              <div class="field"><label for="relayMailWhen">Send email</label>
+                <select id="relayMailWhen"><option value="esc2">If an alert is not acknowledged in 2 min</option><option value="esc5" selected>If an alert is not acknowledged in 5 min</option><option value="esc15">If an alert is not acknowledged in 15 min</option><option value="all">For every alert, all-clear and summary</option><option value="summary">Summaries only</option><option value="off">Never</option></select></div>
+              <div id="pvMail" class="ch-preview" aria-label="Preview of the email"></div>
+            </section>
           </div>
           <div class="field">
             <label for="relayHold">Alert after a person without ID stays <output id="relayHoldValue" for="relayHold">3 s</output></label>
@@ -1077,26 +1109,31 @@ window.addEventListener("pagehide",()=>{stopSource();});
       short hash, so the receiver's notification history and the device ledger can be checked against each other.
    Delivery uses ntfy (https://ntfy.sh): a free, open-source push service reachable straight from the browser. */
 const RELAY_SERVER="https://ntfy.sh";
-const relay={win:[],incident:null,lastSent:0,lastCount:0,ledger:[],stats:null,epoch:-1,imageSent:-1};
+const relay={pending:new Map(),es:null,listenTopic:null,win:[],incident:null,lastSent:0,lastCount:0,ledger:[],stats:null,epoch:-1,imageSent:-1};
 function relayTopicDefault() {
   const a="abcdefghijkmnpqrstuvwxyz23456789", b=crypto.getRandomValues(new Uint8Array(12));
   return "xid-"+Array.from(b,x=>a[x%a.length]).join("");
 }
 function relayCfg() {
   return {zone:($("relayZone").value.trim()||"Camera 1").slice(0,40), topic:$("relayTopic").value.trim().replace(/[^A-Za-z0-9_-]/g,""),
-    email:$("relayEmail").value.trim(), hold:+$("relayHold").value, cooldown:+$("relayCooldown").value*60,
+    email:$("relayEmail").value.trim(), mailWhen:$("relayMailWhen").value, phone:$("relayPhone").value.replace(/[^0-9+]/g,""),
+    gateway:$("relayGateway").value.trim(), hold:+$("relayHold").value, cooldown:+$("relayCooldown").value*60,
     summary:+$("relaySummary").value*60, on:$("relayOn").checked};
 }
 function relaySave() {
-  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60}));
+  const c=relayCfg(); localStorage.setItem("xidRelay",JSON.stringify({zone:c.zone,topic:c.topic,email:c.email,mailWhen:c.mailWhen,phone:c.phone,gateway:c.gateway,hold:c.hold,cooldown:c.cooldown/60,summary:c.summary/60}));
   $("relaySubscribe").href=`${RELAY_SERVER}/${encodeURIComponent(c.topic)}`;
   $("relayHoldValue").textContent=`${c.hold} s`; $("relayCooldownValue").textContent=`${c.cooldown/60} min`;
   const st=$("relayState"); st.dataset.on=String(c.on&&!!c.topic);
-  st.textContent=c.on?(c.topic?`Alerts on: ${c.zone} → ntfy topic ${c.topic}${c.email?" and email":""}.`:"Add a topic to send alerts."):"Alerts off. Events are still logged on this device.";
+  st.textContent=c.on?(c.topic?`Alerts on: ${c.zone} → phone (ntfy ${c.topic})${c.email&&c.mailWhen!=="off"?" and email":""}.`:"Add a topic to send alerts."):"Alerts off. Events are still logged on this device.";
+  $("chPhoneState").textContent=c.on&&c.topic?(c.gateway&&c.phone?"push + SMS":"push"):"off"; $("chPhoneState").dataset.on=String(c.on&&!!c.topic);
+  $("chMailState").textContent=c.on&&c.email&&c.mailWhen!=="off"?(c.mailWhen.startsWith("esc")?"escalation":c.mailWhen==="all"?"every alert":"summaries"):"off";
+  $("chMailState").dataset.on=String(c.on&&!!c.email&&c.mailWhen!=="off");
+  relayListen(c.topic); relayPreview();
 }
 function relayLoad() {
   let v={}; try { v=JSON.parse(localStorage.getItem("xidRelay")||"{}"); } catch {}
-  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||"";
+  $("relayZone").value=v.zone||"Gate A"; $("relayTopic").value=v.topic||relayTopicDefault(); $("relayEmail").value=v.email||""; $("relayPhone").value=v.phone||""; $("relayGateway").value=v.gateway||""; if(v.mailWhen) $("relayMailWhen").value=v.mailWhen;
   if(v.hold) $("relayHold").value=v.hold; if(v.cooldown) $("relayCooldown").value=v.cooldown; if(v.summary!=null) $("relaySummary").value=String(v.summary);
   try { relay.ledger=JSON.parse(localStorage.getItem("xidLedger")||"[]"); } catch { relay.ledger=[]; }
   relay.ledger.slice(-6).forEach(relayShow);
@@ -1106,7 +1143,7 @@ async function sha256(text) {
   const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
   return Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,"0")).join("");
 }
-const relayBody=e=>JSON.stringify({seq:e.seq,time:e.time,zone:e.zone,type:e.type,people:e.people,withId:e.withId,noId:e.noId,workers:e.workers,share:e.share,frames:e.frames,alerts:e.alerts,prev:e.prev});
+const relayBody=e=>JSON.stringify({seq:e.seq,time:e.time,zone:e.zone,type:e.type,people:e.people,withId:e.withId,noId:e.noId,workers:e.workers,share:e.share,frames:e.frames,alerts:e.alerts,ref:e.ref,latency:e.latency,via:e.via,prev:e.prev});
 async function relayRecord(ev) {
   const prev=relay.ledger.length?relay.ledger[relay.ledger.length-1].hash:"0".repeat(64);
   const e={seq:relay.ledger.length+1,time:new Date().toISOString(),...ev,prev};
@@ -1128,6 +1165,8 @@ const workerList=ws=>ws.length===1?`Worker ${ws[0]}`:`Workers ${ws.slice(0,-1).j
 function relayHeadline(e) {
   if(e.type==="alert") return `${e.noId} without ID`;
   if(e.type==="clear") return "Cleared";
+  if(e.type==="ack") return `Acknowledged #${e.ref} after ${relayDur(e.latency)}`;
+  if(e.type==="escalate") return `#${e.ref} not acknowledged: escalated to ${e.via}`;
   if(e.type==="summary") return `Summary ${e.share==null?"–":Math.round(e.share*100)+"%"} with ID`;
   return "Test";
 }
@@ -1141,16 +1180,91 @@ function relayMessage(e) {
     text:`${e.frames} frames analyzed since the last report. People with a visible ID card: ${e.share==null?"none seen":Math.round(e.share*100)+"%"}. Most people at once: ${e.people}. Alerts: ${e.alerts}. Ledger #${e.seq} ${e.hash.slice(0,8)}`};
   return {title:`Xid ${e.zone}: test`, priority:3, tags:"bell", text:`Test alert from Xid. If you can read this, alerts work. Ledger #${e.seq} ${e.hash.slice(0,8)}`};
 }
-async function relaySend(e,force=false) {
-  const c=relayCfg(), li=relayShow(e);
-  if(!(c.on||force)||!c.topic) { li.lastChild.textContent+=" · logged only"; return; }
-  const m=relayMessage(e), q=new URLSearchParams({title:m.title,priority:String(m.priority),tags:m.tags});
+const relayAckTopic=topic=>`${topic}-ack`;
+const relayDur=sec=>sec<90?`${Math.round(sec)} s`:`${Math.round(sec/60)} min`;
+function relayAckLink(c,seq) { return `${RELAY_SERVER}/${relayAckTopic(c.topic)}/publish?message=${encodeURIComponent("ack "+seq)}`; }
+async function relayPush(c,e,m) {
+  const q=new URLSearchParams({title:m.title,priority:String(m.priority),tags:m.tags});
   if(location.protocol==="https:") q.set("click",location.href.split("#")[0]);
-  try {
-    const r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text,headers:c.email?{"Email":c.email}:{}});
-    let why=""; if(!r.ok) { try { why=(await r.json()).error||""; } catch {} }
-    li.lastChild.textContent+=r.ok?" · sent":` · failed (${r.status}${why?": "+why:""})`;
-  } catch { li.lastChild.textContent+=" · failed (offline)"; }
+  if(e.type==="alert") q.set("actions",`http, Acknowledge, ${RELAY_SERVER}/${relayAckTopic(c.topic)}, body=ack ${e.seq}, clear=true`);
+  const r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text,signal:AbortSignal.timeout(20000)});
+  if(r.ok) return "push sent";
+  let why=""; try { why=(await r.json()).error||""; } catch {}
+  return `push failed (${r.status}${why?": "+why:""})`;
+}
+async function relayMail(c,e,m) {
+  // The address goes in the request path to FormSubmit over HTTPS, never into a page URL or a query string.
+  const body={_subject:m.title,_template:"box",_captcha:"false",Alert:m.text,Zone:c.zone,"Ledger entry":`#${e.seq} ${e.hash.slice(0,16)}`};
+  if(e.type==="alert"||e.type==="escalate") body.Acknowledge=relayAckLink(c,e.type==="escalate"?e.ref:e.seq);
+  const r=await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+  let j={}; try { j=await r.json(); } catch {}
+  if(r.ok&&String(j.success)==="true") return "mail sent";
+  return /activat/i.test(j.message||"")?"mail waiting for address confirmation (check the inbox)":`mail failed (${r.status}${j.message?": "+j.message:""})`;
+}
+async function relayGatewaySend(c,e,m,channel) {
+  const r=await fetch(c.gateway,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({to:c.phone,channel,title:m.title,text:m.text,seq:e.seq,hash:e.hash}),signal:AbortSignal.timeout(20000)});
+  return r.ok?`${channel} sent`:`${channel} failed (${r.status})`;
+}
+function relayWantsMail(c,e) {
+  if(!c.email||c.mailWhen==="off") return false;
+  if(e.type==="test"||e.type==="escalate") return true;
+  if(c.mailWhen==="all") return e.type!=="ack";
+  return e.type==="summary";
+}
+async function relaySend(e,force=false,msg=null) {
+  const c=relayCfg(), li=relayShow(e), m=msg||relayMessage(e), out=[];
+  relayPreview(e,m);
+  if(!(c.on||force)) { li.lastChild.textContent+=" · logged only"; return; }
+  const jobs=[];
+  if(c.topic&&e.type!=="ack") jobs.push(relayPush(c,e,m));
+  if(relayWantsMail(c,e)) jobs.push(relayMail(c,e,m));
+  if(c.gateway&&c.phone&&(e.type==="escalate"||e.type==="test")) jobs.push(relayGatewaySend(c,e,m,"sms"));
+  if(e.type==="alert") relay.pending.set(e.seq,{t:Date.now(),escalated:false,event:e,msg:m});
+  for(const r of await Promise.allSettled(jobs)) out.push(r.status==="fulfilled"?r.value:r.reason?.name==="TimeoutError"?"timed out":"failed (offline)");
+  li.lastChild.textContent+=out.length?" · "+out.join(" · "):" · logged only";
+}
+/* The acknowledgement loop: the CEO taps Acknowledge on the phone (or the link in the email); ntfy relays it on the ack topic,
+   this page hears it, closes the alert, and writes the time-to-acknowledge into the ledger. */
+function relayListen(topic) {
+  if(relay.listenTopic===topic) return;
+  relay.es?.close(); relay.es=null; relay.listenTopic=topic;
+  if(!topic||!window.EventSource) return;
+  relay.es=new EventSource(`${RELAY_SERVER}/${relayAckTopic(topic)}/sse`);
+  relay.es.onmessage=async ev=>{
+    let d={}; try { d=JSON.parse(ev.data); } catch { return; }
+    const seq=+((d.message||"").match(/^ack (\d+)$/)||[])[1], p=relay.pending.get(seq);
+    if(!p) return;
+    relay.pending.delete(seq);
+    const c=relayCfg();
+    relaySend(await relayRecord({zone:c.zone,type:"ack",people:0,withId:0,noId:0,workers:[],share:null,ref:seq,latency:Math.round((Date.now()-p.t)/1000)}));
+  };
+}
+/* The escalation ladder: push first; if nobody acknowledges in time, email (and SMS through the gateway, when one is set). */
+setInterval(async()=>{
+  const c=relayCfg(), m=/^esc(\d+)$/.exec(c.mailWhen), wait=m?+m[1]*60000:null;
+  if(!c.on||wait==null) return;
+  for(const [seq,p] of relay.pending) {
+    if(p.escalated||Date.now()-p.t<wait) continue;
+    p.escalated=true;
+    const via=[c.email?"email":"",c.gateway&&c.phone?"SMS":""].filter(Boolean).join(" and ")||"nobody (no email set)";
+    const e=await relayRecord({zone:c.zone,type:"escalate",people:p.event.people,withId:p.event.withId,noId:p.event.noId,workers:p.event.workers,share:p.event.share,ref:seq,via});
+    const msg={...p.msg,title:`${p.msg.title} (not acknowledged)`,text:`${p.msg.text}\nNot acknowledged on the phone for ${relayDur((Date.now()-p.t)/1000)}.`};
+    relaySend(e,false,msg);
+  }
+},10000);
+function relayPreview(e,m) {
+  const c=relayCfg();
+  const sample=!e;
+  if(!e) { e={seq:7,type:"alert",zone:c.zone,people:4,withId:2,noId:2,workers:[2,4],share:0.9,hash:"3bb46de4c0ffee00",time:new Date().toISOString()}; m=relayMessage(e); }
+  if(e.type==="ack") return;
+  const pv=$("pvPhone"); pv.replaceChildren();
+  const add=(el,tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;el.append(n);return n;};
+  add(pv,"span",sample?"Preview: phone notification":"Last phone notification","pv-label");
+  add(pv,"b",m.title); add(pv,"span",m.text); if(e.type==="alert") add(pv,"em","Acknowledge");
+  const pm=$("pvMail"); pm.replaceChildren();
+  add(pm,"span",c.email?`To ${c.email}`:"No email address yet","pv-label");
+  add(pm,"b",m.title); add(pm,"span",m.text);
+  if(e.type==="alert"||e.type==="escalate") add(pm,"em","Acknowledge link");
 }
 function relayReset() { relay.win=[]; relay.incident=null; relay.lastCount=0; }
 function relayStats() { return relay.stats||(relay.stats={since:Date.now(),frames:0,seen:0,withId:0,peak:0,alerts:0}); }
@@ -1200,9 +1314,9 @@ async function relayVerify() {
   }
   return relay.ledger.length?`Ledger intact: ${relay.ledger.length} events, last hash ${prev.slice(0,8)}.`:"Ledger empty.";
 }
-["relayZone","relayTopic","relayEmail","relayHold","relayCooldown","relaySummary","relayOn"].forEach(id=>$(id).addEventListener(id==="relaySummary"||id==="relayOn"?"change":"input",relaySave));
+["relayZone","relayTopic","relayEmail","relayPhone","relayGateway","relayHold","relayCooldown","relaySummary","relayMailWhen","relayOn"].forEach(id=>$(id).addEventListener(/Summary|MailWhen|On$/.test(id)?"change":"input",relaySave));
 $("relayTest").addEventListener("click",async()=>{ const c=relayCfg(); relaySend(await relayRecord({zone:c.zone,type:"test",people:0,withId:0,noId:0,workers:[],share:null}),true); });
-$("relayExport").addEventListener("click",()=>download(new Blob([JSON.stringify({about:"Xid Relay ledger: each hash = SHA-256 of the entry fields (seq,time,zone,type,people,withId,noId,workers,share,frames,alerts,prev) serialized as JSON in that order.",events:relay.ledger},null,2)],{type:"application/json"}),"Xid-alert-ledger.json"));
+$("relayExport").addEventListener("click",()=>download(new Blob([JSON.stringify({about:"Xid Relay ledger: each hash = SHA-256 of the entry fields (seq,time,zone,type,people,withId,noId,workers,share,frames,alerts,ref,latency,via,prev); fields that are absent are omitted serialized as JSON in that order.",events:relay.ledger},null,2)],{type:"application/json"}),"Xid-alert-ledger.json"));
 $("relayVerify").addEventListener("click",async()=>{ $("relayState").textContent=await relayVerify(); });
 relayLoad();
 
