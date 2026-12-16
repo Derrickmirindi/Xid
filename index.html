@@ -376,6 +376,7 @@ input[type=text],input[type=email],input[type=number] { width:100%; min-height:4
           <div class="field">
             <label for="relayEmail">Copy by email (optional)</label>
             <input id="relayEmail" type="email" maxlength="80" autocomplete="off" placeholder="ceo@company.com">
+            <p class="hint">ntfy.sh only sends email for signed-in accounts, so leave this empty for free push alerts.</p>
           </div>
           <div class="field">
             <label for="relayHold">Alert after a person without ID stays <output id="relayHoldValue" for="relayHold">3 s</output></label>
@@ -1144,11 +1145,11 @@ async function relaySend(e,force=false) {
   const c=relayCfg(), li=relayShow(e);
   if(!(c.on||force)||!c.topic) { li.lastChild.textContent+=" · logged only"; return; }
   const m=relayMessage(e), q=new URLSearchParams({title:m.title,priority:String(m.priority),tags:m.tags});
-  if(c.email) q.set("email",c.email);
   if(location.protocol==="https:") q.set("click",location.href.split("#")[0]);
   try {
-    const r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text});
-    li.lastChild.textContent+=r.ok?" · sent":` · failed (${r.status}${r.status===429?", rate limit":""})`;
+    const r=await fetch(`${RELAY_SERVER}/${encodeURIComponent(c.topic)}?${q}`,{method:"POST",body:m.text,headers:c.email?{"Email":c.email}:{}});
+    let why=""; if(!r.ok) { try { why=(await r.json()).error||""; } catch {} }
+    li.lastChild.textContent+=r.ok?" · sent":` · failed (${r.status}${why?": "+why:""})`;
   } catch { li.lastChild.textContent+=" · failed (offline)"; }
 }
 function relayReset() { relay.win=[]; relay.incident=null; relay.lastCount=0; }
